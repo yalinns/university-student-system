@@ -117,19 +117,53 @@ classDiagram
 - only the section's lecturer can submit marks (0-100 -> letter grade)
 - GPA = sum(points x credits) / sum(credits); graduation needs the credits and all program courses
 
-## 4. Structure
+## 4. REST API
+The API manages `Student` objects. Data is kept in memory and resets when the program restarts.
+
+| Method | URL | Action | Success | Errors |
+|---|---|---|---|---|
+| GET | `/students` | list all students | 200 | |
+| GET | `/students/<student_no>` | get one student | 200 | 404 |
+| POST | `/students` | create a student | 201 | 400, 409 |
+| PUT | `/students/<student_no>` | update a student | 200 | 400, 404 |
+| DELETE | `/students/<student_no>` | delete a student | 204 | 404 |
+
+Example body for POST (PUT takes the same fields; the student number comes from the URL):
+```json
+{
+  "student_no": "20260003",
+  "first_name": "Ada",
+  "last_name": "Kaya",
+  "email": "ada@uni.edu",
+  "enrollment_year": 2026
+}
+```
+
+## 5. GUI
+A web page that lists, adds, edits and deletes students by calling the API above.
+It is served by the same program at http://127.0.0.1:5000/
+
+## 6. Structure
 ```
 university-student-system/
-├── main.py                 # demo
+├── main.py                 # console demo
+├── api.py                  # REST API (Flask), also serves the GUI
+├── static/index.html       # GUI
+├── requirements.txt
 ├── university/
 │   ├── people.py           # Person, Student, Lecturer, ContactInfo
 │   ├── academics.py        # Faculty, Program, Course, Section
 │   └── registration.py     # Registration, grades, status, errors
-└── tests/test_university.py
+└── tests/
+    ├── test_university.py
+    └── test_api.py
 ```
 
-## 5. Run
+## 7. Run
 ```
+python -m pip install -r requirements.txt
 python main.py
-python -m unittest discover -s tests
+python api.py
+python -m unittest discover -s tests -t .
 ```
+After `python api.py`, open http://127.0.0.1:5000/ in a browser. Stop it with Ctrl+C.

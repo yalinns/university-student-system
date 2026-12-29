@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student Management</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1c2733; }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px; }
+  h1 { margin: 0 0 16px; }
+  h2 { margin: 0 0 12px; font-size: 1.15rem; }
+  section { background: #fff; border: 1px solid #d8dfe6; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  label { display: grid; gap: 4px; font-size: .9rem; }
+  input { font: inherit; padding: 8px; border: 1px solid #8a97a5; border-radius: 4px; width: 100%; }
+  input:disabled { background: #e9edf1; }
+  .buttons { grid-column: 1 / -1; display: flex; gap: 8px; }
+  button { font: inherit; padding: 6px 14px; border: 1px solid #14548c; border-radius: 4px; background: #fff; color: #14548c; cursor: pointer; }
+  button.primary { background: #14548c; color: #fff; }
+  button.danger { border-color: #b3261e; color: #b3261e; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #d8dfe6; white-space: nowrap; }
+  td button { margin-right: 6px; }
+  #message { min-height: 1.5em; margin: 0 0 12px; font-weight: 600; color: #1b6b3a; }
+  #message.error { color: #b3261e; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Student Management</h1>
+  <p id="message" role="status"></p>
+
+  <section>
+    <h2 id="form-title">Add student</h2>
+    <form id="form">
+      <label>Student number <input name="student_no" required pattern="[0-9]+" title="Digits only"></label>
+      <label>First name <input name="first_name" required></label>
+      <label>Last name <input name="last_name" required></label>
+      <label>Email <input name="email" type="email" required></label>
+      <label>Enrollment year <input name="enrollment_year" type="number" min="1900" max="2100" required></label>
+      <div class="buttons">
+        <button class="primary" id="save">Add</button>
+        <button type="button" id="cancel" hidden>Cancel</button>
+      </div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Students</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>No</th><th>Name</th><th>Email</th><th>Year</th><th>GPA</th><th>Credits</th><th>Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script>
+const form = document.getElementById("form");
+const message = document.getElementById("message");
+let editing = null; // student_no being edited, or null when adding
+
+function say(text, isError = false) {
+  message.textContent = text;
+  message.className = isError ? "error" : "";
+}
+
+// Sends one HTTP request to the API and returns the JSON answer.
+async function api(method, url, body) {
+  const options = { method };
+  if (body) {
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(url, options);
+  if (response.status === 204) return null;
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.errors.join(", "));
+  return data;
+}
+
+function button(text, className, onClick) {
+  const b = document.createElement("button");
+  b.textContent = text;
+  b.className = className;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+async function load() {
+  const students = await api("GET", "/students");
+  const rows = document.getElementById("rows");
+  rows.replaceChildren();
+  for (const s of students) {
+    const tr = rows.insertRow();
+    for (const value of [s.student_no, s.first_name + " " + s.last_name, s.email,
+                         s.enrollment_year, s.gpa.toFixed(2), s.earned_credits]) {
+      tr.insertCell().textContent = value; // textContent keeps user input from running as HTML
+    }
+    tr.insertCell().append(
+      button("Edit", "", () => startEdit(s)),
+      button("Delete", "danger", () => remove(s)));
+  }
+  if (!students.length) {
+    const cell = rows.insertRow().insertCell();
+    cell.colSpan = 7;
+    cell.textContent = "No students yet. Add one with the form above.";
+  }
+}
+
+function setMode(studentNo) {
+  editing = studentNo;
+  form.student_no.disabled = editing !== null;
+  document.getElementById("form-title").textContent = editing ? "Edit student " + editing : "Add student";
+  document.getElementById("save").textContent = editing ? "Save changes" : "Add";
+  document.getElementById("cancel").hidden = !editing;
+}
+
+function startEdit(s) {
+  for (const name of ["student_no", "first_name", "last_name", "email", "enrollment_year"]) {
+    form[name].value = s[name];
+  }
+  setMode(s.student_no);
+  form.first_name.focus();
+}
+
+function resetForm() {
+  form.reset();
+  setMode(null);
+}
+
+async function remove(s) {
+  if (!confirm("Delete " + s.first_name + " " + s.last_name + "?")) return;
+  try {
+    await api("DELETE", "/students/" + s.student_no);
+    if (editing === s.student_no) resetForm();
+    say("Student deleted.");
+    await load();
+  } catch (error) { say(error.message, true); }
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = {
+    first_name: form.first_name.value,
+    last_name: form.last_name.value,
+    email: form.email.value,
+    enrollment_year: Number(form.enrollment_year.value),
+  };
+  try {
+    if (editing) {
+      await api("PUT", "/students/" + editing, body);
+      say("Student updated.");
+    } else {
+      body.student_no = form.student_no.value;
+      await api("POST", "/students", body);
+      say("Student added.");
+    }
+    resetForm();
+    await load();
+  } catch (error) { say(error.message, true); }
+});
+
+document.getElementById("cancel").addEventListener("click", resetForm);
+load().catch((error) => say(error.message, true));
+</script>
+</body>
+</html>
